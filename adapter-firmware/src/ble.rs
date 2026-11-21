@@ -4,7 +4,7 @@ use bt_hci::controller::ExternalController;
 use embassy_futures::select::{Either, select};
 use esp_hal::peripherals::BT;
 use esp_radio::ble::controller::BleConnector;
-use log::{info, warn};
+use log::{error, info, warn};
 use trouble_host::prelude::*;
 
 use crate::report;
@@ -17,11 +17,6 @@ const HCI_COMMAND_SLOTS: usize = 4;
 const DEVICE_NAME: &str = "Mahoney Keyboard";
 
 /// HID boot-protocol keyboard report descriptor.
-///
-/// Describes exactly the 8-byte layout the USB boot protocol already gives us
-/// (`[modifiers, reserved, keycode x6]`), so reports pass through untranslated:
-/// 8 modifier bits, a padding byte, 5 LED output bits padded to a byte, and 6
-/// key array bytes. Taken from the HID spec's boot-keyboard example (Appendix B).
 #[rustfmt::skip]
 const REPORT_MAP: [u8; 63] = [
     0x05, 0x01,       // Usage Page (Generic Desktop)
@@ -160,7 +155,7 @@ where
 
     loop {
         info!("BLE advertising as {:?}", DEVICE_NAME);
-        let advertiser = match peripheral
+        let peripherial = peripheral
             .advertise(
                 &Default::default(),
                 Advertisement::ConnectableScannableUndirected {
@@ -168,8 +163,9 @@ where
                     scan_data: &scan_data[..scan_len],
                 },
             )
-            .await
-        {
+            .await;
+
+        let advertiser = match peripherial {
             Ok(advertiser) => advertiser,
             Err(e) => {
                 warn!("Failed to start advertising: {:?}", e);
@@ -187,6 +183,10 @@ where
             },
             Err(e) => {
                 warn!("Failed to accept connection: {:?}", e);
+                continue;
+            },
+            _ => {
+                error!("Unknown error occured during connection");
                 continue;
             }
         };
@@ -220,6 +220,9 @@ async fn serve(conn: &GattConnection<'_, '_, DefaultPacketPool>, server: &Server
                 {
                     warn!("Failed to notify input report: {:?}", e);
                 }
+            },
+            _ => {
+                warn!("Unknown error occured handling report.")
             }
         }
     }
